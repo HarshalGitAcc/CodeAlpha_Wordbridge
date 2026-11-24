@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wordbridge - Language Translation Tool</title>
+    <!-- Stylesheet link (will be styled in Stage 2) -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-container">
+            <h1 class="app-title">Wordbridge</h1>
+            <p class="app-subtitle">Bridge languages across the world with quick, seamless translations.</p>
+        </div>
+    </header>
+
+    <main class="main-container">
+        <!-- Main Translation Card -->
+        <section class="translator-card" aria-label="Language Translator">
+            
+            <!-- Language Controls: Source & Target Selectors -->
+            <div class="language-controls">
+                <div class="select-group">
+                    <label for="sourceLanguage">From:</label>
+                    <select id="sourceLanguage" name="sourceLanguage" aria-label="Source Language"></select>
+                </div>
+
+                <!-- Swap Button (Optional/Enhancement hook) -->
+                <button type="button" id="swapBtn" class="btn-swap" aria-label="Swap source and target languages" title="Swap languages">
+                    &#x21C4;
+                </button>
+
+                <div class="select-group">
+                    <label for="targetLanguage">To:</label>
+                    <select id="targetLanguage" name="targetLanguage" aria-label="Target Language"></select>
+                </div>
+            </div>
+
+            <!-- Translation Panels: Input Area & Result Area -->
+            <div class="panels-grid">
+                <!-- Source Input Panel -->
+                <div class="panel source-panel">
+                    <label for="sourceText" class="panel-label">Source Text</label>
+                    <textarea 
+                        id="sourceText" 
+                        name="sourceText" 
+                        placeholder="Type or paste text to translate..." 
+                        rows="6"
+                        maxlength="500"
+                        aria-describedby="charCount"
+                    ></textarea>
+                    
+                    <div class="panel-footer">
+                        <span id="charCount" class="char-count" aria-live="polite">0 / 500</span>
+                        <button type="button" id="clearBtn" class="btn-secondary" title="Clear input text">Clear</button>
+                    </div>
+                </div>
+
+                <!-- Target Output / Result Panel -->
+                <div class="panel result-panel">
+                    <div class="panel-header">
+                        <label for="targetText" class="panel-label">Translation</label>
+                        <div class="output-actions">
+                            <button type="button" id="copyBtn" class="btn-secondary" title="Copy translated text to clipboard">Copy</button>
+                            <button type="button" id="speakBtn" class="btn-secondary" title="Listen to translation">Listen</button>
+                        </div>
+                    </div>
+                    
+                    <textarea 
+                        id="targetText" 
+                        name="targetText" 
+                        placeholder="Translation will appear here..." 
+                        rows="6" 
+                        readonly 
+                        aria-label="Translated Text"
+                    ></textarea>
+
+                    <div class="panel-footer">
+                        <span id="copyStatus" class="status-badge" aria-live="polite"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Area: Status Messages and Translate Button -->
+            <div class="action-bar">
+                <div id="statusMessage" class="status-message" role="status" aria-live="polite"></div>
+                <button type="button" id="translateBtn" class="btn-primary">Translate</button>
+            </div>
+
+        </section>
+    </main>
+
+    <footer class="app-footer">
+        <p>Powered by <a href="https://mymemory.translated.net/" target="_blank" rel="noopener noreferrer">MyMemory API</a>. Text entered is sent to the translation provider.</p>
+    </footer>
+
+    <!-- JavaScript logic (to be implemented in Stages 3, 4, 5) -->
+    <script src="js/script.js"></script>
+</body>
+</html>
+
