@@ -245,7 +245,8 @@ const DEFAULT_TARGET_LANG = "hi"; // Hindi
 const MAX_CHARS = 500;
 
 // Automatic translation configuration
-const AUTO_TRANSLATE_DELAY_MS = 700;
+const AUTO_TRANSLATE_DELAY_MS = 300;
+const REQUEST_TIMEOUT_MS = 10000;
 const MAX_CACHE_ENTRIES = 100;
 
 // OCR configuration (lazy-loaded only when user captures or uploads an image)
@@ -865,12 +866,18 @@ async function translateText(text, sourceCode, targetCode, signal) {
         throw new Error("EMPTY_RESPONSE");
     }
 
-    // Decode HTML entities if any (e.g. &#39; -> ', &quot; -> ")
-    const parser = new DOMParser();
-    const decodedText = parser.parseFromString(translatedText, "text/html").body.textContent || translatedText;
-
-    return decodedText;
+    // Decode HTML entities only when present using a lightweight cached textarea
+    if (!translatedText.includes("&")) {
+        return translatedText;
+    }
+    if (!decodeHtmlEntities.el) {
+        decodeHtmlEntities.el = document.createElement("textarea");
+    }
+    decodeHtmlEntities.el.innerHTML = translatedText;
+    return decodeHtmlEntities.el.value || translatedText;
 }
+
+function decodeHtmlEntities() {}
 
 // ==========================================================================
 // 5. Automatic Real-Time Translation & Bounded Cache
@@ -937,6 +944,16 @@ function scheduleAutoTranslate(delayMs = AUTO_TRANSLATE_DELAY_MS) {
 
     if (!validateLanguagePair()) return;
 
+    const cacheKey = `${sourceLanguageSelect.value}|${targetLanguageSelect.value}|${trimmedInput}`;
+    const cachedResult = getCachedTranslation(cacheKey);
+    if (cachedResult !== null) {
+        cancelPendingTranslations();
+        targetTextInput.value = cachedResult;
+        setStatusMessage("", "");
+        updateOutputActionButtons();
+        return;
+    }
+
     debounceTimer = setTimeout(() => {
         debounceTimer = null;
         performAutoTranslation();
@@ -969,8 +986,14 @@ async function performAutoTranslation() {
     if (activeAbortController) {
         activeAbortController.abort();
     }
-    activeAbortController = new AbortController();
+    const controller = new AbortController();
+    activeAbortController = controller;
     const requestId = ++latestTranslationRequestId;
+    let didTimeout = false;
+    const timeoutId = setTimeout(() => {
+        didTimeout = true;
+        controller.abort();
+    }, REQUEST_TIMEOUT_MS);
 
     setStatusMessage("Translating...", "info");
 
@@ -979,7 +1002,7 @@ async function performAutoTranslation() {
             trimmedInput,
             sourceLang,
             targetLang,
-            activeAbortController.signal
+            controller.signal
         );
 
         // Ignore outdated responses if a newer request has started
@@ -989,7 +1012,11 @@ async function performAutoTranslation() {
         targetTextInput.value = translation;
         setStatusMessage("", "");
     } catch (err) {
-        if (err && err.name === "AbortError") return;
+        if (err && err.name === "AbortError") {
+            if (!didTimeout || requestId !== latestTranslationRequestId) return;
+            setStatusMessage("Translation request timed out. Please try again.", "error");
+            return;
+        }
         if (requestId !== latestTranslationRequestId) return;
 
         console.error("[Wordbridge Translation Error]:", err.message);
@@ -1010,6 +1037,7 @@ async function performAutoTranslation() {
 
         setStatusMessage(friendlyMessage, "error");
     } finally {
+        clearTimeout(timeoutId);
         if (requestId === latestTranslationRequestId) {
             activeAbortController = null;
             updateOutputActionButtons();
