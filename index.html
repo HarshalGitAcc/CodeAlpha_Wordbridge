@@ -22,8 +22,8 @@
             <!-- Language Controls: Source & Target Selectors -->
             <div class="language-controls">
                 <div class="select-group">
-                    <label for="sourceLanguage">From:</label>
-                    <select id="sourceLanguage" name="sourceLanguage" aria-label="Source Language"></select>
+                    <label id="sourceLanguageLabel" for="sourceLanguage">From:</label>
+                    <select id="sourceLanguage" name="sourceLanguage" aria-label="Source Language" aria-hidden="true" tabindex="-1" hidden></select>
                 </div>
 
                 <!-- Swap Button (Optional/Enhancement hook) -->
@@ -32,8 +32,8 @@
                 </button>
 
                 <div class="select-group">
-                    <label for="targetLanguage">To:</label>
-                    <select id="targetLanguage" name="targetLanguage" aria-label="Target Language"></select>
+                    <label id="targetLanguageLabel" for="targetLanguage">To:</label>
+                    <select id="targetLanguage" name="targetLanguage" aria-label="Target Language" aria-hidden="true" tabindex="-1" hidden></select>
                 </div>
             </div>
 

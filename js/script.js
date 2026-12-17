@@ -407,6 +407,8 @@ let copyStatusTimer = null;
 // ==========================================================================
 const sourceLanguageSelect = document.getElementById("sourceLanguage");
 const targetLanguageSelect = document.getElementById("targetLanguage");
+const sourceLanguageLabel = document.getElementById("sourceLanguageLabel");
+const targetLanguageLabel = document.getElementById("targetLanguageLabel");
 const swapBtn = document.getElementById("swapBtn");
 
 const sourceTextInput = document.getElementById("sourceText");
@@ -478,6 +480,280 @@ function populateLanguageDropdown(selectElement, selectedCode) {
     });
 
     selectElement.appendChild(fragment);
+}
+
+// ==========================================================================
+// 3b. Lightweight Accessible Searchable Language Dropdown
+// ==========================================================================
+const searchableDropdowns = [];
+
+function closeAllSearchableDropdowns(exceptInstance = null) {
+    searchableDropdowns.forEach((instance) => {
+        if (instance !== exceptInstance) {
+            instance.close(false);
+        }
+    });
+}
+
+function syncAllSearchableDropdowns() {
+    searchableDropdowns.forEach((instance) => instance.sync());
+}
+
+function createSearchableDropdown(selectElement, labelElement) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "searchable-select";
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.id = `${selectElement.id}Trigger`;
+    trigger.className = "searchable-select-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    if (labelElement) {
+        labelElement.htmlFor = trigger.id;
+        trigger.setAttribute("aria-labelledby", `${labelElement.id} ${trigger.id}`);
+    }
+
+    const valueSpan = document.createElement("span");
+    valueSpan.className = "searchable-select-value";
+
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("class", "searchable-select-chevron");
+    chevron.setAttribute("viewBox", "0 0 24 24");
+    chevron.setAttribute("width", "16");
+    chevron.setAttribute("height", "16");
+    chevron.setAttribute("fill", "none");
+    chevron.setAttribute("stroke", "currentColor");
+    chevron.setAttribute("stroke-width", "2");
+    chevron.setAttribute("stroke-linecap", "round");
+    chevron.setAttribute("stroke-linejoin", "round");
+    chevron.setAttribute("aria-hidden", "true");
+    const polyline = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    polyline.setAttribute("points", "6 9 12 15 18 9");
+    chevron.appendChild(polyline);
+
+    trigger.appendChild(valueSpan);
+    trigger.appendChild(chevron);
+
+    const dropdown = document.createElement("div");
+    dropdown.className = "searchable-select-dropdown";
+    dropdown.hidden = true;
+
+    const searchWrap = document.createElement("div");
+    searchWrap.className = "searchable-select-search-wrap";
+
+    const searchIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    searchIcon.setAttribute("class", "searchable-select-search-icon");
+    searchIcon.setAttribute("viewBox", "0 0 24 24");
+    searchIcon.setAttribute("width", "14");
+    searchIcon.setAttribute("height", "14");
+    searchIcon.setAttribute("fill", "none");
+    searchIcon.setAttribute("stroke", "currentColor");
+    searchIcon.setAttribute("stroke-width", "2");
+    searchIcon.setAttribute("stroke-linecap", "round");
+    searchIcon.setAttribute("stroke-linejoin", "round");
+    searchIcon.setAttribute("aria-hidden", "true");
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", "11");
+    circle.setAttribute("cy", "11");
+    circle.setAttribute("r", "8");
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", "21");
+    line.setAttribute("y1", "21");
+    line.setAttribute("x2", "16.65");
+    line.setAttribute("y2", "16.65");
+    searchIcon.appendChild(circle);
+    searchIcon.appendChild(line);
+
+    const searchInput = document.createElement("input");
+    searchInput.type = "text";
+    searchInput.className = "searchable-select-search";
+    searchInput.placeholder = "Search language...";
+    searchInput.setAttribute("aria-label", "Search language");
+    searchInput.autocomplete = "off";
+
+    searchWrap.appendChild(searchIcon);
+    searchWrap.appendChild(searchInput);
+
+    const list = document.createElement("ul");
+    list.className = "searchable-select-list";
+    list.setAttribute("role", "listbox");
+    list.id = `${selectElement.id}Listbox`;
+    trigger.setAttribute("aria-controls", list.id);
+
+    dropdown.appendChild(searchWrap);
+    dropdown.appendChild(list);
+
+    wrapper.appendChild(trigger);
+    wrapper.appendChild(dropdown);
+    selectElement.insertAdjacentElement("afterend", wrapper);
+
+    let isOpen = false;
+    let activeIndex = -1;
+    let filteredLanguages = SUPPORTED_LANGUAGES;
+
+    function syncDisplay() {
+        const selected = SUPPORTED_LANGUAGES.find((l) => l.code === selectElement.value);
+        valueSpan.textContent = selected ? selected.name : "";
+    }
+
+    function updateActiveHighlight() {
+        const items = list.querySelectorAll(".searchable-select-option");
+        items.forEach((item, idx) => {
+            item.classList.toggle("is-active", idx === activeIndex);
+        });
+        if (activeIndex >= 0 && items[activeIndex]) {
+            items[activeIndex].scrollIntoView({ block: "nearest" });
+        }
+    }
+
+    function renderOptions(query = "") {
+        const normalized = query.trim().toLowerCase();
+        filteredLanguages = normalized
+            ? SUPPORTED_LANGUAGES.filter(
+                  (lang) =>
+                      lang.name.toLowerCase().includes(normalized) ||
+                      lang.code.toLowerCase().includes(normalized)
+              )
+            : SUPPORTED_LANGUAGES;
+
+        list.innerHTML = "";
+        const fragment = document.createDocumentFragment();
+
+        if (filteredLanguages.length === 0) {
+            activeIndex = -1;
+            const emptyItem = document.createElement("li");
+            emptyItem.className = "searchable-select-empty";
+            emptyItem.textContent = "No languages found";
+            fragment.appendChild(emptyItem);
+            list.appendChild(fragment);
+            return;
+        }
+
+        const currentValue = selectElement.value;
+        activeIndex = filteredLanguages.findIndex((l) => l.code === currentValue);
+        if (activeIndex === -1 && normalized) {
+            activeIndex = 0;
+        }
+
+        filteredLanguages.forEach((lang, idx) => {
+            const li = document.createElement("li");
+            li.className = "searchable-select-option";
+            li.setAttribute("role", "option");
+            li.dataset.value = lang.code;
+            li.textContent = lang.name;
+
+            const isSelected = lang.code === currentValue;
+            li.setAttribute("aria-selected", isSelected ? "true" : "false");
+            if (isSelected) {
+                li.classList.add("is-selected");
+            }
+            if (idx === activeIndex) {
+                li.classList.add("is-active");
+            }
+
+            li.addEventListener("click", () => {
+                selectOption(lang.code);
+            });
+
+            fragment.appendChild(li);
+        });
+
+        list.appendChild(fragment);
+    }
+
+    function selectOption(code) {
+        const changed = selectElement.value !== code;
+        selectElement.value = code;
+        syncDisplay();
+        close(true);
+        if (changed) {
+            selectElement.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+    }
+
+    function open() {
+        if (isOpen) return;
+        closeAllSearchableDropdowns(instance);
+        isOpen = true;
+        dropdown.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        searchInput.value = "";
+        renderOptions("");
+        searchInput.focus();
+        const selectedEl = list.querySelector(".is-selected");
+        if (selectedEl) {
+            selectedEl.scrollIntoView({ block: "nearest" });
+        }
+    }
+
+    function close(restoreFocus = false) {
+        if (!isOpen) return;
+        isOpen = false;
+        dropdown.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+        searchInput.value = "";
+        activeIndex = -1;
+        if (restoreFocus) {
+            trigger.focus();
+        }
+    }
+
+    trigger.addEventListener("click", () => {
+        if (isOpen) {
+            close(false);
+        } else {
+            open();
+        }
+    });
+
+    trigger.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open();
+        }
+    });
+
+    searchInput.addEventListener("input", () => {
+        renderOptions(searchInput.value);
+    });
+
+    searchInput.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            if (filteredLanguages.length > 0) {
+                activeIndex = (activeIndex + 1) % filteredLanguages.length;
+                updateActiveHighlight();
+            }
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            if (filteredLanguages.length > 0) {
+                activeIndex = activeIndex <= 0 ? filteredLanguages.length - 1 : activeIndex - 1;
+                updateActiveHighlight();
+            }
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            if (activeIndex >= 0 && filteredLanguages[activeIndex]) {
+                selectOption(filteredLanguages[activeIndex].code);
+            }
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            close(true);
+        } else if (event.key === "Tab") {
+            close(false);
+        }
+    });
+
+    document.addEventListener("click", (event) => {
+        if (isOpen && !wrapper.contains(event.target)) {
+            close(false);
+        }
+    });
+
+    const instance = { sync: syncDisplay, close };
+    searchableDropdowns.push(instance);
+    syncDisplay();
+    return instance;
 }
 
 /**
@@ -801,6 +1077,7 @@ function handleSwap() {
     const tempLang = sourceLanguageSelect.value;
     sourceLanguageSelect.value = targetLanguageSelect.value;
     targetLanguageSelect.value = tempLang;
+    syncAllSearchableDropdowns();
 
     const translatedResult = targetTextInput.value.trim();
     if (translatedResult) {
@@ -1064,6 +1341,9 @@ async function handleImageSelected(file, mode) {
 function initApp() {
     populateLanguageDropdown(sourceLanguageSelect, DEFAULT_SOURCE_LANG);
     populateLanguageDropdown(targetLanguageSelect, DEFAULT_TARGET_LANG);
+
+    createSearchableDropdown(sourceLanguageSelect, sourceLanguageLabel);
+    createSearchableDropdown(targetLanguageSelect, targetLanguageLabel);
 
     validateLanguagePair();
     updateCharacterCount();
