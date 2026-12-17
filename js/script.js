@@ -244,8 +244,160 @@ const DEFAULT_TARGET_LANG = "hi"; // Hindi
 // Maximum character limit enforced by MyMemory free public tier
 const MAX_CHARS = 500;
 
-// Flag to track whether an active API request is in progress
-let isTranslating = false;
+// Automatic translation configuration
+const AUTO_TRANSLATE_DELAY_MS = 700;
+const MAX_CACHE_ENTRIES = 100;
+
+// OCR configuration (lazy-loaded only when user captures or uploads an image)
+const TESSERACT_CDN_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ALLOWED_IMAGE_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+
+// Map WordBridge source language codes to Tesseract.js tessdata language codes
+const TESSERACT_LANG_MAP = {
+    "af-ZA": "afr",
+    "sq-AL": "sqi",
+    "am-ET": "amh",
+    "ar": "ara",
+    "hy-AM": "hye",
+    "as": "asm",
+    "az-AZ": "aze",
+    "eu-ES": "eus",
+    "be-BY": "bel",
+    "bn-IN": "ben",
+    "bs-BA": "bos",
+    "br-FR": "bre",
+    "bg-BG": "bul",
+    "my-MM": "mya",
+    "ca-ES": "cat",
+    "ceb-PH": "ceb",
+    "chr": "chr",
+    "zh": "chi_sim",
+    "zh-TW": "chi_tra",
+    "zh-HK": "chi_tra",
+    "co": "cos",
+    "hr-HR": "hrv",
+    "cs-CZ": "ces",
+    "da-DK": "dan",
+    "dv-MV": "div",
+    "nl-NL": "nld",
+    "nl-BE": "nld",
+    "dz-BT": "dzo",
+    "en": "eng",
+    "en-AU": "eng",
+    "en-GB": "eng",
+    "en-US": "eng",
+    "eo-EU": "epo",
+    "et-EE": "est",
+    "fo-FO": "fao",
+    "fil": "fil",
+    "fi-FI": "fin",
+    "fr": "fra",
+    "fr-BE": "fra",
+    "fr-CA": "fra",
+    "gl-ES": "glg",
+    "ka-GE": "kat",
+    "de": "deu",
+    "de-AT": "deu",
+    "de-CH": "deu",
+    "el-GR": "ell",
+    "grc-GR": "grc",
+    "gu-IN": "guj",
+    "ht-HT": "hat",
+    "he-IL": "heb",
+    "hi": "hin",
+    "hu-HU": "hun",
+    "is-IS": "isl",
+    "id-ID": "ind",
+    "ga-IE": "gle",
+    "it-IT": "ita",
+    "it-CH": "ita",
+    "ja": "jpn",
+    "jv-ID": "jav",
+    "kn-IN": "kan",
+    "kk-KZ": "kaz",
+    "km-KM": "khm",
+    "ko-KR": "kor",
+    "ku-TR": "kmr",
+    "ky-KG": "kir",
+    "lo-LA": "lao",
+    "la-VA": "lat",
+    "lv-LV": "lav",
+    "lt-LT": "lit",
+    "lb-LU": "ltz",
+    "mk-MK": "mkd",
+    "ms-MY": "msa",
+    "ml-IN": "mal",
+    "mt-MT": "mlt",
+    "mi-NZ": "mri",
+    "mr": "mar",
+    "mn-MN": "mon",
+    "ne-NP": "nep",
+    "no-NO": "nor",
+    "nb": "nor",
+    "nn": "nor",
+    "oc": "oci",
+    "or": "ori",
+    "ps-PK": "pus",
+    "fa-IR": "fas",
+    "pl-PL": "pol",
+    "pt": "por",
+    "pt-PT": "por",
+    "pa-IN": "pan",
+    "qu-PE": "que",
+    "ro-RO": "ron",
+    "ru": "rus",
+    "sa": "san",
+    "gd-GB": "gla",
+    "sr-RS": "srp",
+    "sd": "snd",
+    "si-LK": "sin",
+    "sk-SK": "slk",
+    "sl-SI": "slv",
+    "es": "spa",
+    "es-AR": "spa",
+    "es-419": "spa",
+    "es-MX": "spa",
+    "su": "sun",
+    "sw-SZ": "swa",
+    "sv-SE": "swe",
+    "syc-TR": "syr",
+    "tl-PH": "tgl",
+    "tg-TJ": "tgk",
+    "ta-LK": "tam",
+    "tt": "tat",
+    "te-IN": "tel",
+    "th-TH": "tha",
+    "bo-CN": "bod",
+    "ti-TI": "tir",
+    "to-TO": "ton",
+    "tr-TR": "tur",
+    "uk-UA": "ukr",
+    "ur": "urd",
+    "ug": "uig",
+    "uz-UZ": "uzb",
+    "vi-VN": "vie",
+    "cy-GB": "cym",
+    "fy": "fry",
+    "yi-YD": "yid",
+    "yo": "yor"
+};
+
+// Translation & cache state
+let debounceTimer = null;
+let isComposing = false;
+let activeAbortController = null;
+let latestTranslationRequestId = 0;
+const translationCache = new Map();
+
+// OCR & image state
+let tesseractLoadPromise = null;
+let ocrWorker = null;
+let ocrWorkerLang = null;
+let latestOcrRequestId = 0;
+let activeImageObjectUrl = null;
+let lastImageInputMode = "upload";
 
 // Timer handle for clearing the temporary "Copied!" badge
 let copyStatusTimer = null;
@@ -264,10 +416,19 @@ const charCountDisplay = document.getElementById("charCount");
 const statusMessageDisplay = document.getElementById("statusMessage");
 const copyStatusDisplay = document.getElementById("copyStatus");
 
-const translateBtn = document.getElementById("translateBtn");
 const clearBtn = document.getElementById("clearBtn");
 const copyBtn = document.getElementById("copyBtn");
 const speakBtn = document.getElementById("speakBtn");
+
+const cameraBtn = document.getElementById("cameraBtn");
+const uploadImageBtn = document.getElementById("uploadImageBtn");
+const cameraInput = document.getElementById("cameraInput");
+const imageUploadInput = document.getElementById("imageUploadInput");
+const imagePreviewContainer = document.getElementById("imagePreviewContainer");
+const imagePreviewImg = document.getElementById("imagePreview");
+const ocrStatusDisplay = document.getElementById("ocrStatus");
+const replaceImageBtn = document.getElementById("replaceImageBtn");
+const removeImageBtn = document.getElementById("removeImageBtn");
 
 // ==========================================================================
 // 3. UI State Helpers
@@ -328,8 +489,8 @@ function validateLanguagePair() {
     const targetCode = targetLanguageSelect.value;
 
     if (sourceCode === targetCode) {
+        cancelPendingTranslations();
         setStatusMessage("Source and target languages cannot be the same. Please choose different languages.", "error");
-        translateBtn.disabled = true;
         return false;
     }
 
@@ -338,10 +499,7 @@ function validateLanguagePair() {
         statusMessageDisplay.textContent.includes("cannot be the same")) {
         setStatusMessage("", "");
     }
-    
-    if (!isTranslating) {
-        translateBtn.disabled = false;
-    }
+
     return true;
 }
 
@@ -359,7 +517,7 @@ function validateLanguagePair() {
  * @returns {Promise<string>} The translated text
  * @throws {Error} Specific error identifier
  */
-async function translateText(text, sourceCode, targetCode) {
+async function translateText(text, sourceCode, targetCode, signal) {
     // 1. Build the URL safely using URLSearchParams (prevents URL injection and malformed query strings)
     const baseUrl = "https://api.mymemory.translated.net/get";
     const params = new URLSearchParams({
@@ -368,11 +526,14 @@ async function translateText(text, sourceCode, targetCode) {
     });
     const requestUrl = `${baseUrl}?${params.toString()}`;
 
-    // 2. Network Request (Check network connectivity)
+    // 2. Network Request (Check network connectivity & support cancellation)
     let response;
     try {
-        response = await fetch(requestUrl);
+        response = await fetch(requestUrl, { signal });
     } catch (networkError) {
+        if (networkError && networkError.name === "AbortError") {
+            throw networkError;
+        }
         throw new Error("NETWORK_ERROR");
     }
 
@@ -436,35 +597,125 @@ async function translateText(text, sourceCode, targetCode) {
 }
 
 // ==========================================================================
-// 5. Translate Action Handler
+// 5. Automatic Real-Time Translation & Bounded Cache
 // ==========================================================================
-async function handleTranslate() {
-    if (isTranslating) return;
-    if (!validateLanguagePair()) return;
+function cancelPendingTranslations() {
+    if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+    }
+    if (activeAbortController) {
+        activeAbortController.abort();
+        activeAbortController = null;
+    }
+    latestTranslationRequestId += 1;
+}
+
+function getCachedTranslation(key) {
+    if (!translationCache.has(key)) return null;
+    const value = translationCache.get(key);
+    // Refresh LRU order
+    translationCache.delete(key);
+    translationCache.set(key, value);
+    return value;
+}
+
+function setCachedTranslation(key, value) {
+    if (translationCache.has(key)) {
+        translationCache.delete(key);
+    } else if (translationCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = translationCache.keys().next().value;
+        translationCache.delete(oldestKey);
+    }
+    translationCache.set(key, value);
+}
+
+function scheduleAutoTranslate(delayMs = AUTO_TRANSLATE_DELAY_MS) {
+    if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+    }
 
     const trimmedInput = sourceTextInput.value.trim();
 
     if (!trimmedInput) {
-        setStatusMessage("Please enter some text to translate.", "error");
-        sourceTextInput.focus();
+        cancelPendingTranslations();
+        targetTextInput.value = "";
+        updateOutputActionButtons();
+        if (validateLanguagePair()) {
+            setStatusMessage("", "");
+        }
         return;
     }
 
-    isTranslating = true;
-    translateBtn.disabled = true;
-    translateBtn.classList.add("is-loading");
-    setStatusMessage("Translating your text, please wait...", "info");
-    targetTextInput.value = "";
-    updateOutputActionButtons();
+    if (trimmedInput.length > MAX_CHARS) {
+        cancelPendingTranslations();
+        targetTextInput.value = "";
+        updateOutputActionButtons();
+        setStatusMessage(
+            `Text is ${trimmedInput.length} characters, exceeding the ${MAX_CHARS}-character limit. Please edit or shorten it to translate automatically.`,
+            "error"
+        );
+        return;
+    }
+
+    if (!validateLanguagePair()) return;
+
+    debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        performAutoTranslation();
+    }, delayMs);
+}
+
+function triggerImmediateAutoTranslate() {
+    scheduleAutoTranslate(0);
+}
+
+async function performAutoTranslation() {
+    if (!validateLanguagePair()) return;
+
+    const trimmedInput = sourceTextInput.value.trim();
+    if (!trimmedInput || trimmedInput.length > MAX_CHARS) return;
 
     const sourceLang = sourceLanguageSelect.value;
     const targetLang = targetLanguageSelect.value;
+    const cacheKey = `${sourceLang}|${targetLang}|${trimmedInput}`;
+
+    const cachedResult = getCachedTranslation(cacheKey);
+    if (cachedResult !== null) {
+        cancelPendingTranslations();
+        targetTextInput.value = cachedResult;
+        setStatusMessage("", "");
+        updateOutputActionButtons();
+        return;
+    }
+
+    if (activeAbortController) {
+        activeAbortController.abort();
+    }
+    activeAbortController = new AbortController();
+    const requestId = ++latestTranslationRequestId;
+
+    setStatusMessage("Translating...", "info");
 
     try {
-        const translation = await translateText(trimmedInput, sourceLang, targetLang);
+        const translation = await translateText(
+            trimmedInput,
+            sourceLang,
+            targetLang,
+            activeAbortController.signal
+        );
+
+        // Ignore outdated responses if a newer request has started
+        if (requestId !== latestTranslationRequestId) return;
+
+        setCachedTranslation(cacheKey, translation);
         targetTextInput.value = translation;
         setStatusMessage("", "");
     } catch (err) {
+        if (err && err.name === "AbortError") return;
+        if (requestId !== latestTranslationRequestId) return;
+
         console.error("[Wordbridge Translation Error]:", err.message);
 
         let friendlyMessage = "Translation failed. Please try again in a moment.";
@@ -483,10 +734,10 @@ async function handleTranslate() {
 
         setStatusMessage(friendlyMessage, "error");
     } finally {
-        isTranslating = false;
-        translateBtn.classList.remove("is-loading");
-        updateOutputActionButtons();
-        validateLanguagePair();
+        if (requestId === latestTranslationRequestId) {
+            activeAbortController = null;
+            updateOutputActionButtons();
+        }
     }
 }
 
@@ -559,10 +810,14 @@ function handleSwap() {
     }
 
     updateOutputActionButtons();
-    validateLanguagePair();
+    if (validateLanguagePair() && sourceTextInput.value.trim()) {
+        triggerImmediateAutoTranslate();
+    }
 }
 
 function handleClear() {
+    cancelPendingTranslations();
+    removeImage();
     sourceTextInput.value = "";
     targetTextInput.value = "";
     updateCharacterCount();
@@ -610,7 +865,201 @@ function handleListen() {
 }
 
 // ==========================================================================
-// 8. Initialization
+// 8. Camera Capture, Image Upload & Lazy-Loaded OCR (Tesseract.js)
+// ==========================================================================
+function loadTesseractLibrary() {
+    if (window.Tesseract) {
+        return Promise.resolve(window.Tesseract);
+    }
+    if (tesseractLoadPromise) {
+        return tesseractLoadPromise;
+    }
+
+    tesseractLoadPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = TESSERACT_CDN_URL;
+        script.async = true;
+        script.onload = () => {
+            if (window.Tesseract) {
+                resolve(window.Tesseract);
+            } else {
+                tesseractLoadPromise = null;
+                reject(new Error("OCR_LOAD_FAILED"));
+            }
+        };
+        script.onerror = () => {
+            tesseractLoadPromise = null;
+            reject(new Error("OCR_LOAD_FAILED"));
+        };
+        document.head.appendChild(script);
+    });
+
+    return tesseractLoadPromise;
+}
+
+async function getOcrWorker(ocrLang, requestId) {
+    const Tesseract = await loadTesseractLibrary();
+
+    if (ocrWorker && ocrWorkerLang === ocrLang) {
+        return ocrWorker;
+    }
+
+    if (ocrWorker) {
+        try {
+            await ocrWorker.terminate();
+        } catch (e) {
+            console.warn("[Wordbridge OCR terminate warning]:", e);
+        }
+        ocrWorker = null;
+        ocrWorkerLang = null;
+    }
+
+    const worker = await Tesseract.createWorker(ocrLang, 1, {
+        logger: (m) => {
+            if (requestId !== latestOcrRequestId) return;
+            if (m.status === "recognizing text" && typeof m.progress === "number") {
+                const pct = Math.round(m.progress * 100);
+                ocrStatusDisplay.textContent = `Extracting text (${pct}%)...`;
+            } else if (m.status) {
+                ocrStatusDisplay.textContent = "Loading OCR model...";
+            }
+        }
+    });
+
+    ocrWorker = worker;
+    ocrWorkerLang = ocrLang;
+    return worker;
+}
+
+function validateImageFile(file) {
+    if (!file) return "No image file selected.";
+    const hasValidType = ALLOWED_IMAGE_TYPES.has(file.type);
+    const hasValidExt = ALLOWED_IMAGE_EXTENSIONS.test(file.name || "");
+    if (!hasValidType && !hasValidExt) {
+        return "Unsupported image format. Please use JPG, JPEG, PNG, or WEBP.";
+    }
+    if (file.size > MAX_IMAGE_SIZE_BYTES) {
+        return "Image file is too large (max 10 MB). Please choose a smaller image.";
+    }
+    return null;
+}
+
+function verifyImageDecodable(objectUrl) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("CORRUPTED_IMAGE"));
+        img.src = objectUrl;
+    });
+}
+
+function removeImage() {
+    latestOcrRequestId += 1;
+    if (activeImageObjectUrl) {
+        URL.revokeObjectURL(activeImageObjectUrl);
+        activeImageObjectUrl = null;
+    }
+    imagePreviewImg.removeAttribute("src");
+    imagePreviewContainer.hidden = true;
+    ocrStatusDisplay.textContent = "";
+    cameraInput.value = "";
+    imageUploadInput.value = "";
+}
+
+async function handleImageSelected(file, mode) {
+    if (!file) return;
+    lastImageInputMode = mode;
+
+    const validationError = validateImageFile(file);
+    if (validationError) {
+        setStatusMessage(validationError, "error");
+        cameraInput.value = "";
+        imageUploadInput.value = "";
+        return;
+    }
+
+    if (activeImageObjectUrl) {
+        URL.revokeObjectURL(activeImageObjectUrl);
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    activeImageObjectUrl = objectUrl;
+    imagePreviewImg.src = objectUrl;
+    imagePreviewContainer.hidden = false;
+    ocrStatusDisplay.textContent = "Checking image...";
+
+    const requestId = ++latestOcrRequestId;
+
+    try {
+        await verifyImageDecodable(objectUrl);
+    } catch (err) {
+        if (requestId !== latestOcrRequestId) return;
+        removeImage();
+        setStatusMessage("The selected image appears to be corrupted or unreadable.", "error");
+        return;
+    }
+
+    const sourceCode = sourceLanguageSelect.value;
+    const sourceLangObj = SUPPORTED_LANGUAGES.find(l => l.code === sourceCode);
+    const sourceLangName = sourceLangObj ? sourceLangObj.name : sourceCode;
+    const ocrLang = TESSERACT_LANG_MAP[sourceCode];
+
+    if (!ocrLang) {
+        ocrStatusDisplay.textContent = `OCR not supported for ${sourceLangName}`;
+        setStatusMessage(
+            `Text recognition (OCR) does not currently support ${sourceLangName}. Please select another source language or enter text manually.`,
+            "error"
+        );
+        return;
+    }
+
+    ocrStatusDisplay.textContent = "Preparing OCR engine...";
+    setStatusMessage("Extracting text from image...", "info");
+
+    try {
+        const worker = await getOcrWorker(ocrLang, requestId);
+        if (requestId !== latestOcrRequestId) return;
+
+        const result = await worker.recognize(objectUrl);
+        if (requestId !== latestOcrRequestId) return;
+
+        const extractedText = (result && result.data && result.data.text ? result.data.text : "").trim();
+
+        if (!extractedText) {
+            ocrStatusDisplay.textContent = "No readable text found";
+            setStatusMessage("No readable text was found in the image. Try a clearer photo or different lighting.", "error");
+            return;
+        }
+
+        if (sourceTextInput.value.trim().length > 0) {
+            const shouldReplace = window.confirm(
+                "Source text already contains text. Replace it with the text extracted from the image?"
+            );
+            if (!shouldReplace) {
+                ocrStatusDisplay.textContent = "Text extracted (kept existing input)";
+                setStatusMessage("", "");
+                return;
+            }
+        }
+
+        ocrStatusDisplay.textContent = `Extracted ${extractedText.length} characters`;
+        sourceTextInput.value = extractedText;
+        updateCharacterCount();
+        triggerImmediateAutoTranslate();
+    } catch (err) {
+        if (requestId !== latestOcrRequestId) return;
+        console.error("[Wordbridge OCR Error]:", err);
+        ocrStatusDisplay.textContent = "OCR failed";
+        if (err && err.message === "OCR_LOAD_FAILED") {
+            setStatusMessage("Unable to load the OCR engine. Please check your internet connection and try again.", "error");
+        } else {
+            setStatusMessage("Failed to extract text from the image. Please try another image.", "error");
+        }
+    }
+}
+
+// ==========================================================================
+// 9. Initialization
 // ==========================================================================
 function initApp() {
     populateLanguageDropdown(sourceLanguageSelect, DEFAULT_SOURCE_LANG);
@@ -620,15 +1069,68 @@ function initApp() {
     updateCharacterCount();
     updateOutputActionButtons();
 
-    sourceLanguageSelect.addEventListener("change", validateLanguagePair);
-    targetLanguageSelect.addEventListener("change", validateLanguagePair);
-    sourceTextInput.addEventListener("input", updateCharacterCount);
-    
-    translateBtn.addEventListener("click", handleTranslate);
+    sourceLanguageSelect.addEventListener("change", () => {
+        if (validateLanguagePair() && sourceTextInput.value.trim()) {
+            triggerImmediateAutoTranslate();
+        }
+    });
+
+    targetLanguageSelect.addEventListener("change", () => {
+        if (validateLanguagePair() && sourceTextInput.value.trim()) {
+            triggerImmediateAutoTranslate();
+        }
+    });
+
+    sourceTextInput.addEventListener("compositionstart", () => {
+        isComposing = true;
+    });
+
+    sourceTextInput.addEventListener("compositionend", () => {
+        isComposing = false;
+        updateCharacterCount();
+        scheduleAutoTranslate();
+    });
+
+    sourceTextInput.addEventListener("input", () => {
+        updateCharacterCount();
+        if (!isComposing) {
+            scheduleAutoTranslate();
+        }
+    });
+
     copyBtn.addEventListener("click", handleCopy);
     swapBtn.addEventListener("click", handleSwap);
     clearBtn.addEventListener("click", handleClear);
     speakBtn.addEventListener("click", handleListen);
+
+    cameraBtn.addEventListener("click", () => cameraInput.click());
+    uploadImageBtn.addEventListener("click", () => imageUploadInput.click());
+
+    cameraInput.addEventListener("change", (event) => {
+        const file = event.target.files && event.target.files[0];
+        handleImageSelected(file, "camera");
+    });
+
+    imageUploadInput.addEventListener("change", (event) => {
+        const file = event.target.files && event.target.files[0];
+        handleImageSelected(file, "upload");
+    });
+
+    replaceImageBtn.addEventListener("click", () => {
+        if (lastImageInputMode === "camera") {
+            cameraInput.click();
+        } else {
+            imageUploadInput.click();
+        }
+    });
+
+    removeImageBtn.addEventListener("click", () => {
+        removeImage();
+        if (statusMessageDisplay.classList.contains("error") &&
+            (statusMessageDisplay.textContent.includes("OCR") || statusMessageDisplay.textContent.includes("image"))) {
+            setStatusMessage("", "");
+        }
+    });
 }
 
 document.addEventListener("DOMContentLoaded", initApp);

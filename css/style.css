@@ -305,6 +305,60 @@ button {
     border-color: var(--color-border-hover);
 }
 
+.btn-icon {
+    gap: 0.35rem;
+}
+
+.btn-svg {
+    flex-shrink: 0;
+}
+
+/* Compact Image Preview Strip (Shown only when an image is selected) */
+.image-preview-container {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    background-color: var(--color-bg-readonly);
+    border-top: 1px solid #f1f5f9;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.image-preview-container[hidden] {
+    display: none;
+}
+
+.image-preview-thumb {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-border);
+    flex-shrink: 0;
+}
+
+.image-preview-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.ocr-status {
+    font-size: 0.8rem;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.image-preview-actions {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
 /* Swap Button */
 .btn-swap {
     background-color: #f8fafc;
@@ -369,14 +423,12 @@ textarea:focus-visible {
     justify-content: space-between;
     align-items: center;
     gap: 1rem;
-    margin-top: 0.5rem;
 }
 
 .status-message {
     font-size: 0.9rem;
     font-weight: 500;
     flex: 1;
-    min-height: 1.4rem;
 }
 
 /* Status variants applied via JavaScript later */
